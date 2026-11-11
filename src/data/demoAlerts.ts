@@ -1,0 +1,45 @@
+import { Alert } from '../types/alert';
+
+export const INITIAL_ALERTS: Alert[] = [
+  {
+    id: 'ALT-101',
+    bendId: 'B4',
+    bendName: 'Bend 4 - Blind Hairpin 1',
+    type: 'possible_accident',
+    title: 'Impact & Severe Stoppage Detected at Bend 4',
+    severity: 'critical',
+    confidence: 0.96,
+    detectedAt: '2 min ago',
+    timestamp: Date.now() - 120000,
+    status: 'active',
+    sensorFusion: ['IR Sensor', 'MPU6050 Accelerometer', 'Geophone Vibration'],
+    metrics: {
+      acceleration: '2.85 g (Peak)',
+      gyroTilt: '88.4 deg/s',
+      vibration: '0.78 RMS',
+      stoppedDuration: '52s',
+    },
+    recommendedAction: 'Keep Entry A and Entry B RED. Initiate Rescue Hold Phase.',
+    isEmergencyActive: true,
+  },
+  {
+    id: 'ALT-102',
+    bendId: 'B6',
+    bendName: 'Bend 6 - Steep Switchback',
+    type: 'vehicle_stoppage',
+    title: 'Possible Blockage: IR Beam Interruption > 30s',
+    severity: 'medium',
+    confidence: 0.88,
+    detectedAt: '8 min ago',
+    timestamp: Date.now() - 480000,
+    status: 'acknowledged',
+    sensorFusion: ['IR Continuous Sensor'],
+    metrics: {
+      acceleration: '1.02 g',
+      gyroTilt: '1.8 deg/s',
+      vibration: '0.18 RMS',
+      stoppedDuration: '38s',
+    },
+    recommendedAction: 'Monitor bend in Warning mode. Awaiting confirmation.',
+  },
+];

@@ -1,0 +1,27 @@
+export function downloadCSV(filename: string, rows: (string | number)[][], headers: string[]) {
+  const content = [
+    headers.join(','),
+    ...rows.map((row) =>
+      row
+        .map((field) => {
+          const stringified = String(field ?? '');
+          if (stringified.includes(',') || stringified.includes('"') || stringified.includes('\n')) {
+            return `"${stringified.replace(/"/g, '""')}"`;
+          }
+          return stringified;
+        })
+        .join(',')
+    ),
+  ].join('\r\n');
+
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `${filename}.csv`);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

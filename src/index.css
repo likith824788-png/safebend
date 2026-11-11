@@ -1,0 +1,187 @@
+@import "tailwindcss";
+@import "mapbox-gl/dist/mapbox-gl.css";
+
+@layer base {
+  :root {
+    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  * {
+    border-color: #e2e8f0;
+  }
+
+  body {
+    background-color: #f8fafc;
+    color: #1e293b;
+    font-family: var(--font-sans);
+  }
+
+  /* Custom control room scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #f1f5f9;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 3px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+}
+
+/* Technical typography & monospace numbers */
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Glassmorphism control panel styling */
+.glass-panel {
+  background: #ffffff;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
+}
+
+.glass-panel-subtle {
+  background: #f8fafc;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid #e2e8f0;
+}
+
+.glass-panel-glow {
+  background: #ffffff;
+  backdrop-filter: blur(12px);
+  border: 1px solid #6366f1;
+  box-shadow: 0 0 25px -5px rgba(99, 102, 241, 0.15);
+}
+
+/* Radar scan animation for map/sensors */
+@keyframes radar-sweep {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.animate-radar {
+  animation: radar-sweep 4s linear infinite;
+}
+
+/* Emergency pulse */
+@keyframes pulse-critical {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+  }
+}
+
+.pulse-emergency {
+  animation: pulse-critical 1.5s infinite cubic-bezier(0.66, 0, 0, 1);
+}
+
+/* Traffic signal glow effects */
+.signal-red-glow {
+  box-shadow: 0 0 20px 4px rgba(239, 68, 68, 0.6);
+}
+.signal-amber-glow {
+  box-shadow: 0 0 20px 4px rgba(245, 158, 11, 0.6);
+}
+.signal-green-glow {
+  box-shadow: 0 0 20px 4px rgba(16, 185, 129, 0.6);
+}
+
+/* Mapbox overrides for dark tactical look */
+.mapboxgl-popup-content {
+  background: #0d1527 !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 8px !important;
+  padding: 12px !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.8) !important;
+}
+
+.mapboxgl-popup-tip {
+  border-top-color: #0d1527 !important;
+  border-bottom-color: #0d1527 !important;
+}
+
+.mapboxgl-popup-close-button {
+  color: #94a3b8 !important;
+  font-size: 16px !important;
+  padding: 4px 8px !important;
+}
+.mapboxgl-popup-close-button:hover {
+  color: #f8fafc !important;
+  background: transparent !important;
+}
+
+/* Formal Print & PDF Styles for Official Government Reports */
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print,
+  aside,
+  header,
+  nav,
+  .sidebar-container {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Reset layout margins for print */
+  div[class*="md:pl-"] {
+    padding-left: 0 !important;
+  }
+
+  .glass-panel,
+  .report-sheet {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  .report-sheet * {
+    color: #0f172a !important;
+  }
+
+  .report-sheet .text-cyan-300,
+  .report-sheet .text-cyan-400 {
+    color: #0369a1 !important;
+  }
+
+  .report-sheet .text-slate-400,
+  .report-sheet .text-slate-500 {
+    color: #475569 !important;
+  }
+
+  .report-sheet table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  .report-sheet th,
+  .report-sheet td {
+    border: 1px solid #e2e8f0 !important;
+  }
+
+  @page {
+    margin: 12mm 15mm;
+    size: A4 portrait;
+  }
+}
