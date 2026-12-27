@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   ShieldAlert,
@@ -9,13 +9,80 @@ import {
   Ambulance,
   Shield,
   Phone,
+  MapPin,
+  RotateCcw,
+  Save,
+  Cpu,
+  Lock,
+  ExternalLink,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSimulation } from '../context/SimulationContext';
+import { DEFAULT_SENSOR_MAP, SensorLocationMap } from '../services/signalControl';
+import { SourceBadge } from '../components/common/SourceBadge';
 
 export const Settings: React.FC = () => {
+  const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { addToast } = useSimulation();
+  const {
+    addToast,
+    sensorMap,
+    updateSensorMap,
+    controlState,
+    toggleAutoEmergency,
+    dataMode,
+  } = useSimulation();
+
+  const [draftSensorMap, setDraftSensorMap] = useState<SensorLocationMap>(sensorMap);
+  const [savingMap, setSavingMap] = useState(false);
+  const [togglingAutoEm, setTogglingAutoEm] = useState(false);
+
+  useEffect(() => {
+    setDraftSensorMap(sensorMap);
+  }, [sensorMap]);
+
+  const isAdmin = true;
+  const autoEmergencyEnabled = Boolean(controlState?.autoEmergency);
+
+  const handleSaveSensorMap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMap(true);
+    try {
+      await updateSensorMap(draftSensorMap);
+      addToast(
+        'Sensor Map Saved',
+        'IR Sensor 1–4 locations updated across dashboard (Firestore settings/sensorMap).',
+        'success'
+      );
+    } catch (err: any) {
+      addToast('Save Failed', err?.message || 'Unable to save sensor map.', 'error');
+    } finally {
+      setSavingMap(false);
+    }
+  };
+
+  const handleResetSensorMap = () => {
+    setDraftSensorMap({ ...DEFAULT_SENSOR_MAP });
+  };
+
+  const handleToggleAutoEmergency = async () => {
+    if (!isAdmin) return;
+    setTogglingAutoEm(true);
+    const next = !autoEmergencyEnabled;
+    try {
+      await toggleAutoEmergency(next);
+      addToast(
+        'Auto-Emergency Updated',
+        `Auto-emergency on blockage turned ${next ? 'ON' : 'OFF'} in /control.`,
+        next ? 'warning' : 'info'
+      );
+    } catch (err: any) {
+      addToast('Update Failed', err?.message || 'Unable to update control.autoEmergency.', 'error');
+    } finally {
+      setTogglingAutoEm(false);
+    }
+  };
 
   const currentUser = {
     displayName: user?.displayName || 'Officer Likith (Admin)',
@@ -135,6 +202,145 @@ export const Settings: React.FC = () => {
               {currentUser.department} — <strong className="text-slate-900">{currentUser.jurisdiction}</strong>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* 2B. IR SENSOR LOCATION MAPPING (FIRESTORE settings/sensorMap) */}
+      <form
+        onSubmit={handleSaveSensorMap}
+        className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-600">
+              <MapPin className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                IR Sensor-to-Location Mapping
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                Stored in Firestore (settings/sensorMap) • Shown wherever sensors 1–4 appear
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleResetSensorMap}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Defaults</span>
+            </button>
+            <button
+              type="submit"
+              disabled={savingMap}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition shadow-xs cursor-pointer disabled:opacity-60"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingMap ? 'Saving...' : 'Save Mapping'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          {([1, 2, 3, 4] as const).map((sensorNum) => (
+            <label
+              key={sensorNum}
+              className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"
+            >
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">
+                Sensor {sensorNum} Location Label
+              </span>
+              <input
+                type="text"
+                value={draftSensorMap[sensorNum]}
+                onChange={(e) =>
+                  setDraftSensorMap((prev) => ({ ...prev, [sensorNum]: e.target.value }))
+                }
+                placeholder={DEFAULT_SENSOR_MAP[sensorNum]}
+                className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-900 font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </label>
+          ))}
+        </div>
+      </form>
+
+      {/* 2C. AUTO-EMERGENCY POLICY & HARDWARE DEVICE MANAGEMENT */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col justify-between">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-600" />
+                <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  Blockage Response Policy
+                </h2>
+              </div>
+              <SourceBadge source={dataMode === 'live' ? 'Live sensor' : 'Simulated'} />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <span className="text-xs font-bold text-slate-900 block">
+                  Auto-emergency on blockage
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-0.5 font-sans">
+                  When OFF (default), dashboard only suggests Emergency plan without auto-switching.
+                </span>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoEmergencyEnabled}
+                aria-label="Auto-emergency on blockage"
+                disabled={!isAdmin || togglingAutoEm}
+                onClick={handleToggleAutoEmergency}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  autoEmergencyEnabled ? 'bg-rose-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    autoEmergencyEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {!isAdmin && (
+            <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg">
+              <Lock className="w-3.5 h-3.5" />
+              <span>Admin role required to change autoEmergency.</span>
+            </div>
+          )}
+        </div>
+
+        <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-3 flex flex-col justify-between">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-violet-600" />
+              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                Hardware Device Management
+              </h2>
+            </div>
+            <p className="text-[11px] text-slate-600 font-sans leading-relaxed">
+              Inspect ESP32 signal controller heartbeat, fallback state, and Arduino Uno IR unit link health.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('/devices')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+          >
+            <span>Open Device Management</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 

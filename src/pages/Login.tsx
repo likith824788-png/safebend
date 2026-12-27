@@ -45,7 +45,7 @@ export const Login: React.FC = () => {
   const parseRole = (input: string): UserRole => {
     const lower = (input || '').toLowerCase().trim();
     if (lower.includes('admin') || lower.includes('chief') || lower.includes('director')) return 'admin';
-    if (lower.includes('view') || lower.includes('observer') || lower.includes('guest')) return 'viewer';
+    if (lower.includes('view') || lower.includes('observer') || lower.includes('guest')) return 'operator';
     return 'operator';
   };
 

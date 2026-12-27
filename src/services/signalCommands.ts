@@ -28,7 +28,8 @@ export class SignalCommandService {
   }
 
   canIssueCommand(role: UserRole): boolean {
-    return role === 'operator' || role === 'admin';
+    // Anyone can issue signal commands (viewer, operator, admin)
+    return true;
   }
 
   logAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp'>) {

@@ -13,15 +13,15 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({
   className = '',
   size = 'xs',
 }) => {
-  const sizeClasses = size === 'xs' ? 'text-[9px] px-1.5 py-0.5' : 'text-[10px] px-2 py-0.5';
+  const sizeClasses = size === 'xs' ? 'text-[10px] px-2 py-0.5' : 'text-[11px] px-2.5 py-0.5';
 
   if (source === 'Live sensor') {
     return (
       <span
-        className={`inline-flex items-center gap-1 rounded font-mono font-semibold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 ${sizeClasses} ${className}`}
-        title="Live telemetry packet streamed from physical ESP32 / sensor unit"
+        className={`inline-flex items-center gap-1.5 rounded-full font-mono font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 ${sizeClasses} ${className}`}
+        title="Live telemetry packet streamed from physical ESP32 / sensor unit via Realtime Database"
       >
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
         Live sensor
       </span>
     );
@@ -34,12 +34,11 @@ export const SourceBadge: React.FC<SourceBadgeProps> = ({
   // Simulated
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded font-mono font-semibold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30 ${sizeClasses} ${className}`}
-      title="Synthetically modeled in-browser simulation telemetry"
+      className={`inline-flex items-center gap-1.5 rounded-full font-mono font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200 ${sizeClasses} ${className}`}
+      title="Synthetically modeled in-memory simulation telemetry (Demo Mode)"
     >
-      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+      <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
       Simulated
     </span>
   );
 };
-

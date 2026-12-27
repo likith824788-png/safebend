@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { Bend } from '../types/bend';
 import { TrafficStats, HourlyTrafficRow } from '../types/traffic';
 import { Alert, Incident, IncidentStatus } from '../types/alert';
@@ -21,7 +21,7 @@ import {
 } from '../data/demoTraffic';
 import { INITIAL_ALERTS } from '../data/demoAlerts';
 import { INITIAL_INCIDENTS } from '../data/demoIncidents';
-import { isFirebaseConfigured } from '../services/firebase';
+import { isFirebaseConfigured, rtdb } from '../services/firebase';
 import {
   SurgeWindowStats,
   DataQualityReport,
@@ -30,6 +30,29 @@ import {
 import { simulatorSource } from '../services/simulator';
 import { signalCommandService } from '../services/signalCommands';
 import { emailDispatchService } from '../services/emailService';
+import { useAuth } from './AuthContext';
+import {
+  SignalStatus,
+  SignalEvent,
+  EventAck,
+  ControlState,
+  SensorLocationMap,
+  DEFAULT_SENSOR_MAP,
+  SignalPlan,
+  ApplyPlanOptions,
+  applyPlan as rtdbApplyPlan,
+  setAutoEmergency as rtdbSetAutoEmergency,
+  acknowledgeEvent as rtdbAcknowledgeEvent,
+  subscribeEvents,
+  subscribeAcks,
+  subscribeControl,
+  subscribeSensorMap,
+  saveSensorMap,
+  useSignalStatus,
+  setSignalServiceDemoMode,
+  demoEsp32Simulator,
+  getSensorLocation,
+} from '../services/signalControl';
 
 export type DemoScenario =
   | 'NORMAL'
@@ -96,6 +119,25 @@ interface SimulationContextType {
   isNotificationOpen: boolean;
   setIsNotificationOpen: (open: boolean) => void;
   toggleNotificationCenter: () => void;
+
+  // Data source mode (Live RTDB vs Demo simulator) & Hardware Telemetry
+  dataMode: 'live' | 'demo';
+  isLiveMode: boolean;
+  setDataMode: (mode: 'live' | 'demo') => void;
+  signalStatus: SignalStatus | null;
+  esp32Online: boolean;
+  serverOffsetMs: number;
+  rtdbLoading: boolean;
+  rtdbError: string | null;
+  retryRtdb: () => void;
+  signalEvents: SignalEvent[];
+  signalAcks: Record<string, EventAck>;
+  controlState: ControlState | null;
+  sensorMap: SensorLocationMap;
+  updateSensorMap: (nextMap: SensorLocationMap) => Promise<void>;
+  toggleAutoEmergency: (enabled: boolean) => Promise<void>;
+  acknowledgeSignalEvent: (eventId: string) => Promise<void>;
+  applyHardwarePlan: (plan: SignalPlan, options?: ApplyPlanOptions) => Promise<number>;
 
   // Actions
   triggerScenario: (scenario: DemoScenario) => void;
@@ -187,7 +229,122 @@ const INITIAL_NORMAL_BENDS: Bend[] = buildScenarioBends(
 
 const SimulationContext = createContext<SimulationContextType | null>(null);
 
+const DATA_MODE_STORAGE_KEY = 'safebend_data_mode_v1';
+
+const syncDemoEsp32Scenario = (scenario: DemoScenario) => {
+  switch (scenario) {
+    case 'NORMAL':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 2,
+        queueB: 1,
+        plan: 'fixed',
+        hold: false,
+        blocked: false,
+        sensors: '0000',
+      });
+      break;
+    case 'MEDIUM_FLOW':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 6,
+        queueB: 5,
+        plan: 'adaptive',
+        hold: false,
+        blocked: false,
+        sensors: '0000',
+      });
+      break;
+    case 'HIGH_FLOW':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 12,
+        queueB: 6,
+        plan: 'adaptive',
+        hold: false,
+        blocked: false,
+        sensors: '0000',
+      });
+      break;
+    case 'CONGESTED_FLOW':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 18,
+        queueB: 15,
+        plan: 'adaptive',
+        hold: false,
+        blocked: false,
+        sensors: '0000',
+      });
+      break;
+    case 'ACCIDENT':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 14,
+        queueB: 12,
+        plan: 'emergency',
+        hold: true,
+        blocked: true,
+        blockSensor: 2,
+        sensors: '0100',
+        emitBlockageEvent: true,
+        detail: 'Simulated accident / blockage detected on Bend (first)',
+      });
+      break;
+    case 'VEHICLE_STOPPAGE':
+      demoEsp32Simulator.setScenarioState({
+        queueA: 8,
+        queueB: 7,
+        plan: 'adaptive',
+        hold: false,
+        blocked: true,
+        blockSensor: 3,
+        sensors: '0010',
+        emitBlockageEvent: true,
+        detail: 'Simulated sensor detecting blockage for >= 5 s on Bend (second)',
+      });
+      break;
+  }
+};
+
 export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const [dataMode, setDataModeState] = useState<'live' | 'demo'>(() => {
+    try {
+      const saved = localStorage.getItem(DATA_MODE_STORAGE_KEY);
+      if (saved === 'demo' || saved === 'live') {
+        return saved === 'live' && !rtdb ? 'demo' : saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return isFirebaseConfigured && rtdb ? 'live' : 'demo';
+  });
+
+  const setDataMode = useCallback((mode: 'live' | 'demo') => {
+    const resolved: 'live' | 'demo' = mode === 'live' && !rtdb ? 'demo' : mode;
+    setDataModeState(resolved);
+    setSignalServiceDemoMode(resolved === 'demo');
+    try {
+      localStorage.setItem(DATA_MODE_STORAGE_KEY, resolved);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    setSignalServiceDemoMode(dataMode === 'demo');
+  }, [dataMode]);
+
+  const {
+    status: signalStatus,
+    online: esp32Online,
+    offsetMs: serverOffsetMs,
+    loading: rtdbLoading,
+    error: rtdbError,
+    retry: retryRtdb,
+  } = useSignalStatus({ demo: dataMode === 'demo' });
+
+  const [signalEvents, setSignalEvents] = useState<SignalEvent[]>([]);
+  const [signalAcks, setSignalAcks] = useState<Record<string, EventAck>>({});
+  const [controlState, setControlState] = useState<ControlState | null>(null);
+  const [sensorMap, setSensorMap] = useState<SensorLocationMap>({ ...DEFAULT_SENSOR_MAP });
+
   const [bends, setBends] = useState<Bend[]>(INITIAL_NORMAL_BENDS);
   const [trafficStats, setTrafficStats] = useState<TrafficStats>(INITIAL_TRAFFIC_STATS);
   const [hourlyTraffic] = useState<HourlyTrafficRow[]>(HOURLY_TRAFFIC_DATA);
@@ -405,6 +562,7 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const triggerScenario = useCallback(
     (scenario: DemoScenario) => {
       setActiveScenario(scenario);
+      syncDemoEsp32Scenario(scenario);
 
       if (scenario === 'NORMAL') {
         simulatorSource.triggerScenario('NORMAL_FLOW');
@@ -1152,22 +1310,38 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const manualToggleSignal = useCallback((signalId: 'entryA' | 'entryB' | 'entry' | 'exit') => {
     setEmergencyModeActive(false);
-    if (signalId === 'entryA' || signalId === 'entry') {
+    const isEntryA = signalId === 'entryA' || signalId === 'entry';
+    const currentState = isEntryA ? entryASignal.state : entryBSignal.state;
+    const nextState: SignalColor = currentState === 'green' ? 'red' : 'green';
+
+    if (isEntryA) {
       setEntryASignal((prev) => ({
         ...prev,
-        state: prev.state === 'green' ? 'red' : 'green',
+        state: nextState,
         remainingSeconds: 30,
         mode: 'manual',
       }));
     } else {
       setEntryBSignal((prev) => ({
         ...prev,
-        state: prev.state === 'green' ? 'red' : 'green',
+        state: nextState,
         remainingSeconds: 30,
         mode: 'manual',
       }));
     }
-  }, []);
+
+    if (dataMode === 'live') {
+      rtdbApplyPlan('custom', {
+        custom: {
+          green: nextState === 'green' ? 35 : 10,
+          amber: 5,
+          red: nextState === 'red' ? 35 : 10,
+          target: isEntryA ? 'A' : 'B',
+        },
+        issuedBy: user?.email || user?.displayName || 'operator',
+      }).catch((err) => console.warn('Sync manualToggleSignal to RTDB:', err));
+    }
+  }, [entryASignal.state, entryBSignal.state, dataMode, user]);
 
   const applySignalPlan = useCallback(
     async (
@@ -1370,8 +1544,20 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         holdDurationSec: durationSec,
         reason: `Signal forced to ${state.toUpperCase()} (${durationSec}s)`,
       });
+
+      if (dataMode === 'live') {
+        rtdbApplyPlan('custom', {
+          custom: {
+            green: state === 'green' ? durationSec : 15,
+            amber: 5,
+            red: state === 'red' ? durationSec : 15,
+            target: target === 'both' ? 'both' : target === 'entryA' ? 'A' : 'B',
+          },
+          issuedBy: user?.email || user?.displayName || 'operator',
+        }).catch((err) => console.warn('Sync setSignalState to RTDB warning:', err));
+      }
     },
-    [activeSignalPlan, executeSignalCommand]
+    [activeSignalPlan, executeSignalCommand, dataMode, user]
   );
 
   const setOperatingModeOverride = useCallback(
@@ -1508,9 +1694,216 @@ export const SimulationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const activeIncident = incidents.find((i) => i.status !== 'Released') || null;
 
+  // Subscribe to RTDB /events, /acks, /control and Firestore settings/sensorMap
+  const seenBlockageIdsRef = useRef<Set<string> | null>(null);
+  const sensorMapRef = useRef<SensorLocationMap>(sensorMap);
+  sensorMapRef.current = sensorMap;
+
+  useEffect(() => {
+    const unsubMap = subscribeSensorMap((map) => {
+      setSensorMap(map);
+    });
+    return () => unsubMap();
+  }, []);
+
+  useEffect(() => {
+    seenBlockageIdsRef.current = null;
+    const isDemo = dataMode === 'demo';
+    const unsubEvents = subscribeEvents(
+      (list) => {
+        setSignalEvents(list);
+        if (seenBlockageIdsRef.current === null) {
+          seenBlockageIdsRef.current = new Set(list.map((e) => e.id));
+          return;
+        }
+        list.forEach((ev) => {
+          if (!seenBlockageIdsRef.current!.has(ev.id)) {
+            seenBlockageIdsRef.current!.add(ev.id);
+            if (ev.type === 'vehicle_blockage') {
+              const loc = getSensorLocation(ev.sensor, sensorMapRef.current);
+              addToast(
+                'Vehicle blockage detected (possible)',
+                `${loc} (sensor ${ev.sensor})${ev.detail ? ` — ${ev.detail}` : ''}`,
+                'error'
+              );
+              setAlerts((prev) => [
+                {
+                  id: ev.id,
+                  bendId: `S${ev.sensor}`,
+                  bendName: loc,
+                  type: 'possible_blockage',
+                  severity: 'critical',
+                  confidence: 92,
+                  status: 'active',
+                  title: `Vehicle blockage detected (possible): sensor ${ev.sensor} (${loc})`,
+                  message: ev.detail || `IR sensor ${ev.sensor} detecting continuously for >= 5 s.`,
+                  detectedAt: 'Just now',
+                  timestamp: ev.ts || Date.now(),
+                  sensorFusion: ['IR Beam', `Sensor ${ev.sensor}`],
+                  metrics: {},
+                  recommendedAction: 'Review blockage and consider Emergency plan if verified.',
+                },
+                ...prev.slice(0, 29),
+              ]);
+            }
+          }
+        });
+      },
+      undefined,
+      { demo: isDemo }
+    );
+
+    const unsubAcks = subscribeAcks(
+      (acks) => setSignalAcks(acks),
+      undefined,
+      { demo: isDemo }
+    );
+
+    const unsubControl = subscribeControl(
+      (ctrl) => setControlState(ctrl),
+      undefined,
+      { demo: isDemo }
+    );
+
+    return () => {
+      unsubEvents();
+      unsubAcks();
+      unsubControl();
+    };
+  }, [dataMode, addToast]);
+
+  // Warn when ESP32 transitions online -> offline in Live mode
+  const prevOnlineRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (dataMode === 'demo') {
+      prevOnlineRef.current = null;
+      return;
+    }
+    if (rtdbLoading) return;
+    if (prevOnlineRef.current === true && !esp32Online) {
+      addToast(
+        'ESP32 Signal Controller Offline',
+        'No status heartbeat received within 15 s (server-time verified).',
+        'warning'
+      );
+      setAlerts((prev) => [
+        {
+          id: `ESP32-OFFLINE-${Date.now()}`,
+          bendId: 'ESP32',
+          bendName: 'ESP32 signal controller',
+          type: 'sensor_offline',
+          severity: 'high',
+          confidence: 100,
+          status: 'active',
+          title: 'ESP32 signal controller went offline',
+          message: 'No RTDB /status update received for > 15 seconds.',
+          detectedAt: 'Just now',
+          timestamp: Date.now(),
+          sensorFusion: ['Firebase RTDB Heartbeat'],
+          metrics: {},
+          recommendedAction: 'Check ESP32 Wi-Fi / Firebase credentials or switch to Demo Mode.',
+        },
+        ...prev.slice(0, 29),
+      ]);
+    }
+    prevOnlineRef.current = esp32Online;
+  }, [dataMode, esp32Online, rtdbLoading, addToast]);
+
+  const updateSensorMap = useCallback(async (nextMap: SensorLocationMap) => {
+    await saveSensorMap(nextMap);
+    setSensorMap(nextMap);
+  }, []);
+
+  const toggleAutoEmergency = useCallback(
+    async (enabled: boolean) => {
+      await rtdbSetAutoEmergency(enabled, user?.email || user?.displayName || 'admin', {
+        demo: dataMode === 'demo',
+      });
+    },
+    [dataMode, user]
+  );
+
+  const acknowledgeSignalEvent = useCallback(
+    async (eventId: string) => {
+      await rtdbAcknowledgeEvent(
+        eventId,
+        user?.email || user?.displayName || 'operator',
+        { demo: dataMode === 'demo' }
+      );
+    },
+    [dataMode, user]
+  );
+
+  const applyHardwarePlan = useCallback(
+    async (plan: SignalPlan, options?: ApplyPlanOptions): Promise<number> => {
+      // Synchronize frontend signal states immediately
+      if (plan === 'emergency') {
+        await applySignalPlan('emergency', { reason: 'Emergency All-RED Corridor Lock', logCommand: false });
+      } else if (plan === 'adaptive') {
+        await applySignalPlan('adaptive', { reason: 'Adaptive Queue Optimization', logCommand: false });
+      } else if (plan === 'fixed') {
+        const g = options?.fixed?.green || 45;
+        const a = options?.fixed?.amber || 5;
+        const ar = options?.fixed?.allRed || 8;
+        await applySignalPlan('fixed', {
+          greenTimeS: g,
+          amberTimeS: a,
+          redTimeS: g + a + ar,
+          reason: 'Fixed Plan Cycle Applied',
+          logCommand: false,
+        });
+      } else if (plan === 'custom' && options?.custom) {
+        const c = options.custom;
+        if (c.target === 'A' || c.target === 'both') {
+          setEntryASignal((prev) => ({
+            ...prev,
+            state: (c.green ?? 30) > 0 ? 'green' : 'red',
+            currentGreenSeconds: c.green ?? 30,
+            remainingSeconds: c.green ?? 30,
+            mode: 'manual',
+          }));
+        }
+        if (c.target === 'B' || c.target === 'both') {
+          setEntryBSignal((prev) => ({
+            ...prev,
+            state: c.target === 'both' ? 'red' : (c.green ?? 30) > 0 ? 'green' : 'red',
+            currentGreenSeconds: c.green ?? 30,
+            remainingSeconds: c.green ?? 30,
+            mode: 'manual',
+          }));
+        }
+        setActiveSignalPlan('fixed');
+      }
+
+      return rtdbApplyPlan(plan, {
+        ...options,
+        issuedBy: options?.issuedBy || user?.email || user?.displayName || 'operator',
+        demo: dataMode === 'demo',
+      });
+    },
+    [dataMode, user, applySignalPlan]
+  );
+
   return (
     <SimulationContext.Provider
       value={{
+        dataMode,
+        isLiveMode: dataMode === 'live',
+        setDataMode,
+        signalStatus,
+        esp32Online,
+        serverOffsetMs,
+        rtdbLoading,
+        rtdbError,
+        retryRtdb,
+        signalEvents,
+        signalAcks,
+        controlState,
+        sensorMap,
+        updateSensorMap,
+        toggleAutoEmergency,
+        acknowledgeSignalEvent,
+        applyHardwarePlan,
         bends,
         trafficStats,
         hourlyTraffic,

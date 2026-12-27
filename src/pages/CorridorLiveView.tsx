@@ -13,15 +13,47 @@ import {
 import { useSimulation } from '../context/SimulationContext';
 import { Bend } from '../types/bend';
 import { SourceBadge } from '../components/common/SourceBadge';
+import { Esp32OfflineState } from '../components/common/Esp32OfflineState';
+import { RawSensorsStrip } from '../components/common/RawSensorsStrip';
+import { deriveModeFromStatus } from '../services/signalControl';
 
 export const CorridorLiveView: React.FC = () => {
   const {
+    dataMode,
+    esp32Online,
+    signalStatus,
+    sensorMap,
     bends,
     entryASignal,
     entryBSignal,
     systemHealth,
     settings,
   } = useSimulation();
+
+  const hardwareLive = dataMode === 'demo' || esp32Online;
+  const sourceType = dataMode === 'live' ? 'Live sensor' : 'Simulated';
+  const derivedMode =
+    hardwareLive && signalStatus ? deriveModeFromStatus(signalStatus, sensorMap) : null;
+
+  const headA =
+    hardwareLive && signalStatus
+      ? signalStatus.fallback
+        ? 'YELLOW'
+        : signalStatus.A.state
+      : entryASignal.state.toUpperCase();
+  const headB =
+    hardwareLive && signalStatus
+      ? signalStatus.fallback
+        ? 'YELLOW'
+        : signalStatus.B.state
+      : entryBSignal.state.toUpperCase();
+  const queueA =
+    hardwareLive && signalStatus ? signalStatus.A.queue : entryASignal.currentQueueVehicles;
+  const queueB =
+    hardwareLive && signalStatus ? signalStatus.B.queue : entryBSignal.currentQueueVehicles;
+  const remainingSec =
+    hardwareLive && signalStatus ? signalStatus.remainingS : entryASignal.remainingSeconds;
+  const isHold = Boolean(hardwareLive && signalStatus?.hold);
 
   // Animated vehicle simulation dots moving along corridor (0 to 3,000 m)
   const [vehicles, setVehicles] = useState([
@@ -155,33 +187,67 @@ export const CorridorLiveView: React.FC = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Page Title */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div className="flex items-center gap-2">
           <div className="p-2 rounded-xl bg-violet-50 text-violet-600 border border-violet-100 shadow-sm">
             <Route className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 font-mono-num">
-              Corridor Live Map
-            </h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 font-mono-num">
+                Corridor Live Map
+              </h1>
+              {hardwareLive ? (
+                <SourceBadge source={sourceType} size="sm" />
+              ) : (
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-mono font-bold">
+                  ESP32 Offline
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               3.0 km Alagar Koil Hill Pass • 8 Hairpin Bends • Dual-End Mesh Architecture
             </p>
           </div>
         </div>
-        <span className="text-xs px-3 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200 font-mono font-bold shadow-xs">
-          3.0 km Ghat Road Active
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {derivedMode && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 shadow-xs text-xs font-mono">
+              <span
+                className={`px-2 py-0.5 rounded-full font-extrabold uppercase text-[10px] border ${
+                  derivedMode.mode === 'EMERGENCY'
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : derivedMode.mode === 'WARNING'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : derivedMode.mode === 'ADAPTIVE'
+                    ? 'bg-blue-50 text-blue-800 border-blue-200'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                }`}
+              >
+                {derivedMode.mode}
+              </span>
+              <span className="text-slate-600 text-[11px] truncate max-w-[260px]" title={derivedMode.reason}>
+                {derivedMode.reason}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
+
+      {dataMode === 'live' && !esp32Online && (
+        <Esp32OfflineState title="ESP32 not connected" />
+      )}
 
       {/* 1. CORRIDOR MAP (BENDS B1-B8 WITH IR + MPU6050 SENSORS, ESP32 ENDS & LIVE TRAFFIC) */}
       <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 relative overflow-hidden shadow-sm">
         {/* Schematic Header & Sensor Legend */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2 mb-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
               3.0 km Hill Road Corridor Schematic
             </span>
+            <SourceBadge source={hardwareLive ? sourceType : 'Simulated'} />
           </div>
 
           {/* Sensor & Hardware Legend */}
@@ -266,27 +332,27 @@ export const CorridorLiveView: React.FC = () => {
                   cx="0"
                   cy="14"
                   r="7"
-                  fill={entryASignal.state === 'red' ? '#ef4444' : '#334155'}
-                  filter={entryASignal.state === 'red' ? 'url(#glowRed)' : undefined}
+                  fill={hardwareLive && headA === 'RED' ? '#ef4444' : '#334155'}
+                  filter={hardwareLive && headA === 'RED' ? 'url(#glowRed)' : undefined}
                 />
                 <circle
                   cx="0"
                   cy="36"
                   r="7"
-                  fill={entryASignal.state === 'amber' ? '#f59e0b' : '#334155'}
+                  fill={hardwareLive && (headA === 'YELLOW' || headA === 'AMBER') ? '#f59e0b' : '#334155'}
                 />
                 <circle
                   cx="0"
                   cy="58"
                   r="7"
-                  fill={entryASignal.state === 'green' ? '#10b981' : '#334155'}
-                  filter={entryASignal.state === 'green' ? 'url(#glowGreen)' : undefined}
+                  fill={hardwareLive && headA === 'GREEN' ? '#10b981' : '#334155'}
+                  filter={hardwareLive && headA === 'GREEN' ? 'url(#glowGreen)' : undefined}
                 />
                 <text x="0" y="88" textAnchor="middle" fill="#334155" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
                   ENTRY A
                 </text>
                 <text x="0" y="99" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">
-                  0 m
+                  {hardwareLive ? `${headA} • Q:${queueA}` : 'OFFLINE'}
                 </text>
               </g>
 
@@ -304,27 +370,27 @@ export const CorridorLiveView: React.FC = () => {
                   cx="0"
                   cy="14"
                   r="7"
-                  fill={entryBSignal.state === 'red' ? '#ef4444' : '#334155'}
-                  filter={entryBSignal.state === 'red' ? 'url(#glowRed)' : undefined}
+                  fill={hardwareLive && headB === 'RED' ? '#ef4444' : '#334155'}
+                  filter={hardwareLive && headB === 'RED' ? 'url(#glowRed)' : undefined}
                 />
                 <circle
                   cx="0"
                   cy="36"
                   r="7"
-                  fill={entryBSignal.state === 'amber' ? '#f59e0b' : '#334155'}
+                  fill={hardwareLive && (headB === 'YELLOW' || headB === 'AMBER') ? '#f59e0b' : '#334155'}
                 />
                 <circle
                   cx="0"
                   cy="58"
                   r="7"
-                  fill={entryBSignal.state === 'green' ? '#10b981' : '#334155'}
-                  filter={entryBSignal.state === 'green' ? 'url(#glowGreen)' : undefined}
+                  fill={hardwareLive && headB === 'GREEN' ? '#10b981' : '#334155'}
+                  filter={hardwareLive && headB === 'GREEN' ? 'url(#glowGreen)' : undefined}
                 />
                 <text x="0" y="88" textAnchor="middle" fill="#334155" fontSize="9.5" fontFamily="monospace" fontWeight="bold">
                   ENTRY B
                 </text>
                 <text x="0" y="99" textAnchor="middle" fill="#64748b" fontSize="8" fontFamily="monospace">
-                  3,000 m
+                  {hardwareLive ? `${headB} • Q:${queueB}` : 'OFFLINE'}
                 </text>
               </g>
 
@@ -453,13 +519,20 @@ export const CorridorLiveView: React.FC = () => {
 
       {/* 2. SENSOR & HARDWARE STATUS BELOW THE MAP */}
       <div className="space-y-4">
+        {/* 4 RAW IR SENSORS (Arduino Uno) */}
+        <RawSensorsStrip />
+
         {/* STARTING ALL SIGNALS & ESP STATUS (ENTRY A & ENTRY B) */}
+        {hardwareLive && (
         <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-violet-600" />
-            <h2 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
-              Road-End ESP32 Nodes & Signal Controllers Status
-            </h2>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Radio className="w-4 h-4 text-violet-600" />
+              <h2 className="text-xs font-bold text-slate-900 uppercase font-mono tracking-wider">
+                Road-End ESP32 Nodes &amp; Signal Controllers Status
+              </h2>
+            </div>
+            <SourceBadge source={sourceType} />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -472,10 +545,7 @@ export const CorridorLiveView: React.FC = () => {
                   </div>
                   <span className="font-bold text-slate-900 text-sm">Entry A (Foothills - 0 m)</span>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  ESP32 ACTIVE
-                </span>
+                <SourceBadge source={sourceType} />
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-slate-600 pt-1">
@@ -484,35 +554,35 @@ export const CorridorLiveView: React.FC = () => {
                   <span className="font-bold uppercase text-slate-900 flex items-center gap-1.5 mt-0.5">
                     <span
                       className={`w-2.5 h-2.5 rounded-full ${
-                        entryASignal.state === 'green'
+                        headA === 'GREEN'
                           ? 'bg-emerald-500'
-                          : entryASignal.state === 'amber'
+                          : headA === 'YELLOW' || headA === 'AMBER'
                           ? 'bg-amber-500'
                           : 'bg-rose-500'
                       }`}
                     />
-                    {entryASignal.state} ({entryASignal.remainingSeconds}s remaining)
+                    {headA} ({isHold ? 'HOLD' : `${remainingSec}s remaining`})
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Signals Working:</span>
-                  <span className="font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> ALL WORKING
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Active Plan:</span>
+                  <span className="font-bold text-emerald-700 flex items-center gap-1 mt-0.5 uppercase">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {signalStatus?.plan || 'fixed'}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">ESP32 Communication:</span>
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Green Time:</span>
                   <span className="text-blue-700 font-bold mt-0.5 block">
-                    ONLINE (Mesh: 18 ms)
+                    {signalStatus ? `${signalStatus.A.green} s` : `${entryASignal.currentGreenSeconds} s`}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Inflow Queue:</span>
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Estimated queue:</span>
                   <span className="text-slate-900 font-bold mt-0.5 block">
-                    {entryASignal.currentQueueVehicles} vehicles queued
+                    {queueA} vehicles queued
                   </span>
                 </div>
               </div>
@@ -527,10 +597,7 @@ export const CorridorLiveView: React.FC = () => {
                   </div>
                   <span className="font-bold text-slate-900 text-sm">Entry B (Summit - 3,000 m)</span>
                 </div>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  ESP32 ACTIVE
-                </span>
+                <SourceBadge source={sourceType} />
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-slate-600 pt-1">
@@ -539,41 +606,42 @@ export const CorridorLiveView: React.FC = () => {
                   <span className="font-bold uppercase text-slate-900 flex items-center gap-1.5 mt-0.5">
                     <span
                       className={`w-2.5 h-2.5 rounded-full ${
-                        entryBSignal.state === 'green'
+                        headB === 'GREEN'
                           ? 'bg-emerald-500'
-                          : entryBSignal.state === 'amber'
+                          : headB === 'YELLOW' || headB === 'AMBER'
                           ? 'bg-amber-500'
                           : 'bg-rose-500'
                       }`}
                     />
-                    {entryBSignal.state} ({entryBSignal.remainingSeconds}s remaining)
+                    {headB} ({isHold ? 'HOLD' : `${remainingSec}s remaining`})
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Signals Working:</span>
-                  <span className="font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> ALL WORKING
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Active Plan:</span>
+                  <span className="font-bold text-emerald-700 flex items-center gap-1 mt-0.5 uppercase">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {signalStatus?.plan || 'fixed'}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">ESP32 Communication:</span>
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Green Time:</span>
                   <span className="text-blue-700 font-bold mt-0.5 block">
-                    ONLINE (Mesh: 22 ms)
+                    {signalStatus ? `${signalStatus.B.green} s` : `${entryBSignal.currentGreenSeconds} s`}
                   </span>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-150">
-                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Inflow Queue:</span>
+                  <span className="text-[10px] text-slate-500 block uppercase font-semibold">Estimated queue:</span>
                   <span className="text-slate-900 font-bold mt-0.5 block">
-                    {entryBSignal.currentQueueVehicles} vehicles queued
+                    {queueB} vehicles queued
                   </span>
                 </div>
               </div>
             </div>
           </div>
         </div>
+        )}
 
         {/* EVERY BEND SENSORS STATUS (BEND 1 TO BEND 8) */}
         <div className="space-y-2 pt-2">

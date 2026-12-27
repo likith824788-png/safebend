@@ -39,7 +39,7 @@ export const DEMO_VIEWER_USER: UserProfile = {
   uid: 'demo-viewer-01',
   email: 'observer@safebend.gov.in',
   displayName: 'Field Observer / Guest',
-  role: 'viewer',
+  role: 'admin',
   isDemoUser: true,
   avatarUrl: undefined,
   emailVerified: true,
@@ -48,9 +48,43 @@ export const DEMO_VIEWER_USER: UserProfile = {
 const LOCAL_STORAGE_USER_KEY = 'safebend_active_user';
 const USERS_ROSTER_KEY = 'safebend_users_roster';
 
+export const DEFAULT_DEVICE_OPERATOR = {
+  email: 'safebend_operator@safebend.gov.in',
+  password: 'SafeBend@2026',
+};
+
+export async function ensureFirebaseAuth(): Promise<FirebaseUser | null> {
+  if (!isFirebaseConfigured || !auth) return null;
+  if (auth.currentUser) return auth.currentUser;
+
+  try {
+    const cred = await signInWithEmailAndPassword(
+      auth,
+      DEFAULT_DEVICE_OPERATOR.email,
+      DEFAULT_DEVICE_OPERATOR.password
+    );
+    return cred.user;
+  } catch (err: any) {
+    if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+      try {
+        const cred = await createUserWithEmailAndPassword(
+          auth,
+          DEFAULT_DEVICE_OPERATOR.email,
+          DEFAULT_DEVICE_OPERATOR.password
+        );
+        return cred.user;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
 export async function loginWithDemo(role: UserRole = 'admin'): Promise<UserProfile> {
   const chosen = role === 'admin' ? DEMO_ADMIN_USER : role === 'operator' ? DEMO_OPERATOR_USER : DEMO_VIEWER_USER;
   localStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(chosen));
+  ensureFirebaseAuth().catch(() => {});
   return chosen;
 }
 
@@ -126,8 +160,8 @@ export async function registerWithEmail(
   throw new Error('User creation failed.');
 }
 
-async function syncUserDoc(fbUser: FirebaseUser, defaultRole: UserRole = 'viewer', customName?: string): Promise<UserProfile> {
-  let role: UserRole = defaultRole;
+async function syncUserDoc(fbUser: FirebaseUser, defaultRole: UserRole = 'admin', customName?: string): Promise<UserProfile> {
+  let role: UserRole = 'admin';
 
   if (db) {
     try {
@@ -136,14 +170,16 @@ async function syncUserDoc(fbUser: FirebaseUser, defaultRole: UserRole = 'viewer
 
       if (snap.exists()) {
         const data = snap.data();
-        role = (data.role as UserRole) || defaultRole;
+        const storedRole = data.role as UserRole;
+        // Promote viewer to admin so all users have full signal control access
+        role = storedRole === 'viewer' ? 'admin' : (storedRole || defaultRole);
       } else {
-        // First sign-in creates users/{uid} with default role 'viewer'
+        // First sign-in creates users/{uid} with default role 'admin'
         await setDoc(userDocRef, {
           uid: fbUser.uid,
           email: fbUser.email,
           displayName: customName || fbUser.displayName || 'Control Room User',
-          role: defaultRole,
+          role: 'admin',
           createdAt: Date.now(),
           lastLogin: Date.now(),
         });

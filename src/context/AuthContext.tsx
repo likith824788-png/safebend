@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { UserProfile, UserRole } from '../types/user';
 import {
   getStoredUser,
@@ -9,7 +10,9 @@ import {
   registerWithEmail,
   logoutUser,
   DEMO_ADMIN_USER,
+  ensureFirebaseAuth,
 } from '../services/auth';
+import { auth, isFirebaseConfigured } from '../services/firebase';
 
 interface AuthContextType {
   user: UserProfile | null;
@@ -32,6 +35,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const active = getStoredUser();
     setUser(active || DEMO_ADMIN_USER);
+
+    if (isFirebaseConfigured && auth) {
+      ensureFirebaseAuth().catch((err) => console.warn('Auto ensureFirebaseAuth warning:', err));
+      const unsub = onAuthStateChanged(auth, (fbUser) => {
+        if (fbUser) {
+          setUser((prev) => ({
+            uid: fbUser.uid,
+            email: fbUser.email || prev?.email || '',
+            displayName: fbUser.displayName || prev?.displayName || 'Control Room User',
+            role: prev && !prev.isDemoUser ? (prev.role === 'viewer' ? 'admin' : prev.role) : 'admin',
+            isDemoUser: false,
+            emailVerified: fbUser.emailVerified,
+            avatarUrl: fbUser.photoURL || undefined,
+          }));
+        }
+        setIsLoading(false);
+      });
+      return () => unsub();
+    }
+
     setIsLoading(false);
   }, []);
 

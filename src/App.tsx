@@ -25,6 +25,7 @@ import { Weather } from './pages/Weather';
 import { AnalyticsReports } from './pages/AnalyticsReports';
 import { Mails } from './pages/Mails';
 import { Settings } from './pages/Settings';
+import { DeviceManagement } from './pages/DeviceManagement';
 import { Login } from './pages/Login';
 
 // Protected Route Guard
@@ -77,11 +78,11 @@ export const App: React.FC = () => {
               <Route path="weather" element={<Weather />} />
               <Route path="analytics-reports" element={<AnalyticsReports />} />
               <Route path="mails" element={<Mails />} />
+              <Route path="devices" element={<DeviceManagement />} />
               <Route path="settings" element={<Settings />} />
 
               {/* Backward compatibility redirects */}
               <Route path="model-performance" element={<Navigate to="/analytics-reports" replace />} />
-              <Route path="devices" element={<Navigate to="/settings" replace />} />
               <Route path="sensors" element={<Navigate to="/corridor-live" replace />} />
               <Route path="mail" element={<Navigate to="/mails" replace />} />
               <Route path="environmental" element={<Navigate to="/weather" replace />} />

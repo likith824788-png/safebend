@@ -15,7 +15,7 @@ import {
   Radio,
   X,
   Wind,
-  ShieldCheck,
+  Cpu,
 } from 'lucide-react';
 import { useSimulation } from '../../context/SimulationContext';
 
@@ -34,11 +34,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const location = useLocation();
   const navContainerRef = useRef<HTMLElement | null>(null);
-  const { incidents } = useSimulation();
+  const { incidents, signalEvents, signalAcks } = useSimulation();
 
-  const activeIncidentsCount = incidents.filter(
-    (i) => i.status !== 'Released' && i.status !== 'Cleared'
+  const unackedEventCount = signalEvents.filter(
+    (e) => e.type === 'vehicle_blockage' && !signalAcks[e.id]
   ).length;
+  const activeIncidentsCount =
+    unackedEventCount > 0
+      ? unackedEventCount
+      : incidents.filter((i) => i.status !== 'Released' && i.status !== 'Cleared').length;
 
   // Strict page ordering as requested:
   // 1. Overview
@@ -66,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Weather & Surface', to: '/weather', icon: Wind },
     { label: 'Analytics & Reports', to: '/analytics-reports', icon: BarChart3 },
     { label: 'Mails', to: '/mails', icon: Mail },
+    { label: 'Device Management', to: '/devices', icon: Cpu },
     { label: 'Settings', to: '/settings', icon: Settings },
   ];
 

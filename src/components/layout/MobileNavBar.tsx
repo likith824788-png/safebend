@@ -8,10 +8,14 @@ interface MobileNavBarProps {
 }
 
 export const MobileNavBar: React.FC<MobileNavBarProps> = ({ onOpenMoreMenu }) => {
-  const { incidents } = useSimulation();
-  const activeIncidentsCount = incidents.filter(
-    (i) => i.status !== 'Released' && i.status !== 'Cleared'
+  const { incidents, signalEvents, signalAcks } = useSimulation();
+  const unackedEventCount = signalEvents.filter(
+    (e) => e.type === 'vehicle_blockage' && !signalAcks[e.id]
   ).length;
+  const activeIncidentsCount =
+    unackedEventCount > 0
+      ? unackedEventCount
+      : incidents.filter((i) => i.status !== 'Released' && i.status !== 'Cleared').length;
 
   const tabs = [
     { label: 'Overview', to: '/', icon: LayoutDashboard },

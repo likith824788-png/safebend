@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "control": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.uid !== 'Ag8ygsmbVtPOXS1J0Yk7AvwyeBz1'"
+    },
+    "status": {
+      ".read": "auth != null",
+      ".write": "auth.uid === 'Ag8ygsmbVtPOXS1J0Yk7AvwyeBz1'"
+    },
+    "events": {
+      ".read": "auth != null",
+      ".write": "auth.uid === 'Ag8ygsmbVtPOXS1J0Yk7AvwyeBz1'"
+    },
+    "acks": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    }
+  }
+}
